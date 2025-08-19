@@ -1,14 +1,11 @@
+import random
+from .db import session, Quote
+from openai import OpenAI
 import os
 from dotenv import load_dotenv
-from openai import OpenAI
-import random
 
-load_dotenv()  # Load .env
-
-# Load API key
+load_dotenv()
 openai_api_key = os.getenv("OPENAI_API_KEY")
-
-# Initialize client
 client = OpenAI(api_key=openai_api_key)
 
 fallback_quotes = [
@@ -17,27 +14,39 @@ fallback_quotes = [
     {"quote": "Don’t wait. The time will never be just right.", "author": "Napoleon Hill"}
 ]
 
-def generate_ai_quote():
+def generate_and_store_quote():
+    """Generates a new quote via OpenAI (or fallback) and stores it in DB"""
     try:
         response = client.chat.completions.create(
             model="gpt-4",
-            messages=[{"role": "user", "content": "Give me a short motivational quote in two sentence"}],
+            messages=[{
+                "role": "user", 
+                "content": (
+                    "Generate a short, unique, and fresh motivational quote in 2 sentences. "
+                    "The quote should be varied each time, covering topics like inspiration, "
+                    "motivation, personal growth, life lessons, creativity, or knowledge. "
+                    "Avoid repeating common phrases or quotes. Make it engaging and thought-provoking."
+                )
+            }],
             temperature=0.8,
             max_tokens=100
         )
         quote_text = response.choices[0].message.content.strip()
-        print("AI Quote Generated:", quote_text)
-        return {
-            "quote": quote_text,
-            "author": "AI",
-            "source": "AI"
-        }
+        source = "AI"
     except Exception as e:
         fallback = random.choice(fallback_quotes)
-        print("OpenAI API error:", e)
+        quote_text = fallback["quote"]
+        source = "fallback"
+        print("OpenAI API error, using fallback quote:", e)
         print("Fallback Quote Used:", fallback)
-        return {
-            "quote": fallback["quote"],
-            "author": fallback["author"],
-            "source": "fallback"
-        }
+
+    # Save to DB
+    new_quote = Quote(
+        quote=quote_text,
+        author="AI" if source=="AI" else fallback.get("author", "Unknown"),
+        source=source
+    )
+    session.add(new_quote)
+    session.commit()
+    print("Quote inserted into DB:")
+    return new_quote
